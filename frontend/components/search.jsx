@@ -60,7 +60,7 @@ const Search = () => {
     }
 
     try {
-        await axios.post('http://nestfinder-sxcw.onrender.com/api/requests', {
+        await axios.post('https://nestfinder-sxcw.onrender.com/api/requests', {
             listingId: listing._id,
             seekerId: user?.id || user?._id, // Ensure user ID comes from AuthContext
             message: "Hello, I am requesting support for this safe space."
