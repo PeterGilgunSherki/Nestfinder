@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { Link, useNavigate } from 'react-router-dom'; // Fixed: Added useNavigate import
+import { Link, useNavigate } from 'react-router-dom';
 import { fetchListings } from '../redux/listingsSlice';
 import { useAuthContext } from '../context/AuthContext';
+import ListingCard from './ListingCard';
 import './homepage.css';
 
 const Homepage = () => {
@@ -16,7 +17,7 @@ const Homepage = () => {
     const handleSearch = (e) => {
         e.preventDefault();
         if (location.trim()) {
-            navigate(`/search?location=${encodeURIComponent(location)}`);
+            navigate(`/search?location=${encodeURIComponent(location.trim())}`);
         } else {
             navigate('/search');
         }
@@ -54,14 +55,13 @@ const Homepage = () => {
                 <div className="hero-content">
                     <h1>Find a <span>Safe Place</span> to Land</h1>
                     <p>Our goal is to match you with a space where you will actually thrive, and get you out of a nest where you can't spread your wings. You are not alone.</p>
-                    
-                    {/* Fixed: Converted div to form and attached onSubmit */}
+
                     <form className="search-container" onSubmit={handleSearch}>
                         <div className="search-group">
                             <label>Location</label>
-                            <input 
-                                type="text" 
-                                placeholder="City, State, or Zip" 
+                            <input
+                                type="text"
+                                placeholder="City, State, or Zip"
                                 value={location}
                                 onChange={(e) => setLocation(e.target.value)}
                             />
@@ -133,23 +133,7 @@ const Homepage = () => {
 
                 <div className="listings-grid">
                     {listings && listings.map((listing) => (
-                        <div className="listing-card" key={listing._id || listing.id}>
-                            <div className="listing-img" style={{ backgroundImage: `url(${listing.image || 'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=500&q=80'})` }}>
-                                <span className="tag">{listing.price === 0 || listing.price === '0' ? 'Free / Emergency' : 'Verified Host'}</span>
-                            </div>
-                            <div className="listing-content">
-                                <div className="price">
-                                    {listing.price === 0 || listing.price === '0' ? 'No Cost' : `$${listing.price?.toLocaleString()}/mo`}
-                                </div>
-                                <h3 className="listing-title">{listing.title}</h3>
-                                <div className="location"><i className="fa-solid fa-location-dot"></i> {listing.location}</div>
-                                <div className="details">
-                                    <span><i className="fa-solid fa-bed"></i> {listing.beds} Bed(s)</span>
-                                    <span><i className="fa-solid fa-bath"></i> {listing.baths} Bath</span>
-                                    <span><i className="fa-solid fa-calendar-day"></i> {listing.sqft} Days Max</span> 
-                                </div>
-                            </div>
-                        </div>
+                        <ListingCard key={listing._id || listing.id} listing={listing} />
                     ))}
                 </div>
             </section>
