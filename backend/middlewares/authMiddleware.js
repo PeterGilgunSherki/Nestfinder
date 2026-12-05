@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 
+// Middleware to verify JWT and attach decoded user payload to req.user
 const protect = (req, res, next) => {
     const authHeader = req.headers.authorization;
 
@@ -17,11 +18,12 @@ const protect = (req, res, next) => {
     }
 };
 
+// Middleware to restrict access to specific user roles (e.g., 'host', 'admin')
 const restrictTo = (...roles) => (req, res, next) => {
     if (!req.user || !roles.includes(req.user.role)) {
         return res.status(403).json({ message: 'Forbidden: insufficient permissions' });
     }
-    next();
+    return next();
 };
 
 module.exports = { protect, restrictTo };

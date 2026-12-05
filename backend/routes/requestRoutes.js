@@ -6,15 +6,15 @@ const Listing = require('../models/listing');
 const { protect, restrictTo } = require('../middlewares/authMiddleware');
 
 const createRequestSchema = Joi.object({
-    listingId: Joi.string().required(),
-    message: Joi.string().trim().max(500).optional()
+    listingId: Joi.string().trim().required(),
+    message: Joi.string().trim().min(1).max(500).optional()
 });
 
 const statusSchema = Joi.object({
     status: Joi.string().valid('pending', 'accepted', 'declined').required()
 });
 
-// POST /api/requests - Authenticated seeker sends request
+// POST /api/requests - Authenticated user (seeker) sends a support request
 router.post('/', protect, async (req, res, next) => {
     try {
         const { error, value } = createRequestSchema.validate(req.body);
@@ -27,16 +27,29 @@ router.post('/', protect, async (req, res, next) => {
             return res.status(404).json({ message: 'Listing not found' });
         }
 
+        const hostId = listing.user || listing.host;
+        if (!hostId) {
+            return res.status(400).json({ message: 'Listing has no assigned host' });
+        }
+
+        if (hostId.toString() === req.user.id) {
+            return res.status(400).json({ message: 'You cannot send a support request to your own listing' });
+        }
+
         const newRequest = await Request.create({
             listing: listing._id,
             seeker: req.user.id,
-            host: listing.user,
+            host: hostId,
             message: value.message || 'I need support and would like to connect.'
         });
 
+        const populatedRequest = await Request.findById(newRequest._id)
+            .populate('listing', 'title location spaceType')
+            .populate('host', 'email role');
+
         res.status(201).json({
             message: 'Support request sent successfully!',
-            request: newRequest
+            request: populatedRequest
         });
     } catch (err) {
         next(err);
@@ -52,7 +65,7 @@ router.get('/host/:hostId', protect, restrictTo('host', 'admin'), async (req, re
 
         const requests = await Request.find({ host: req.params.hostId })
             .populate('seeker', 'email role')
-            .populate('listing', 'title location')
+            .populate('listing', 'title location spaceType')
             .sort({ createdAt: -1 });
 
         res.status(200).json(requests);
@@ -61,7 +74,25 @@ router.get('/host/:hostId', protect, restrictTo('host', 'admin'), async (req, re
     }
 });
 
-// PATCH /api/requests/:id/status - Host updates request status
+// GET /api/requests/seeker/:seekerId - Seeker views their submitted requests
+router.get('/seeker/:seekerId', protect, async (req, res, next) => {
+    try {
+        if (req.user.id !== req.params.seekerId && req.user.role !== 'admin') {
+            return res.status(403).json({ message: 'Not authorized to view these requests' });
+        }
+
+        const requests = await Request.find({ seeker: req.params.seekerId })
+            .populate('listing', 'title location spaceType')
+            .populate('host', 'email role')
+            .sort({ createdAt: -1 });
+
+        res.status(200).json(requests);
+    } catch (err) {
+        next(err);
+    }
+});
+
+// PATCH /api/requests/:id/status - Host accepts or declines a support request
 router.patch('/:id/status', protect, restrictTo('host', 'admin'), async (req, res, next) => {
     try {
         const { error, value } = statusSchema.validate(req.body);
@@ -84,7 +115,11 @@ router.patch('/:id/status', protect, restrictTo('host', 'admin'), async (req, re
         supportRequest.status = value.status;
         await supportRequest.save();
 
-        res.status(200).json(supportRequest);
+        const updatedRequest = await Request.findById(supportRequest._id)
+            .populate('seeker', 'email role')
+            .populate('listing', 'title location spaceType');
+
+        res.status(200).json(updatedRequest);
     } catch (err) {
         next(err);
     }

@@ -1,17 +1,24 @@
+// backend/models/listing.js
 const mongoose = require('mongoose');
 
 const listingSchema = new mongoose.Schema({
-    title: { type: String, required: true }, // e.g., "Quiet Spare Room in Suburbs"
-    location: { type: String, required: true }, // Should just be City/Neighborhood for safety, not full address
-    spaceType: { type: String, required: true }, // e.g., "Couch", "Private Room", "In-law Suite"
-    price: { type: Number, default: 0 }, // Often 0, or a small contribution
-    beds: { type: Number, required: true },
-    baths: { type: Number, required: true },
-    maxDuration: { type: Number, required: true }, // Replacing sqft: Maximum days host can accommodate
-    rules: { type: String, default: 'No smoking, pet friendly' }, // Crucial for establishing boundaries
-    tag: { type: String, default: 'Emergency / Free' },
+    title: { type: String, required: true, trim: true },
+    location: { type: String, required: true, trim: true, index: true },
+    spaceType: {
+        type: String,
+        required: true,
+        enum: ['Spare Room', 'Living Room Couch', 'In-law Suite', 'Entire Apartment', 'Couch', 'Private Room']
+    },
+    price: { type: Number, default: 0, min: 0 },
+    beds: { type: Number, required: true, min: 1 },
+    baths: { type: Number, required: true, min: 0.5 },
+    maxDuration: { type: Number, required: true, min: 1, max: 365 },
+    rules: { type: String, default: 'No smoking, pet friendly', trim: true },
+    tag: { type: String, default: 'Emergency / Free', trim: true },
     image: { type: String, default: '' },
-    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true }
+    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true }
 }, { timestamps: true });
+
+listingSchema.index({ location: 1, price: 1, maxDuration: -1 });
 
 module.exports = mongoose.model('Listing', listingSchema);
