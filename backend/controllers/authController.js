@@ -4,21 +4,28 @@ const Joi = require('joi');
 const User = require('../models/user');
 
 const registerSchema = Joi.object({
-    email: Joi.string().email().required(),
+    email: Joi.string().email().lowercase().trim().required(),
     password: Joi.string().min(6).required(),
     role: Joi.string().valid('seeker', 'host').default('seeker')
 });
 
 const loginSchema = Joi.object({
-    email: Joi.string().email().required(),
+    email: Joi.string().email().lowercase().trim().required(),
     password: Joi.string().min(6).required(),
     role: Joi.string().valid('seeker', 'host', 'admin').optional()
 });
 
+const getJwtSecret = () => {
+    if (!process.env.JWT_SECRET) {
+        throw new Error('JWT_SECRET environment variable is not configured');
+    }
+    return process.env.JWT_SECRET;
+};
+
 const signToken = (user) =>
     jwt.sign(
         { id: user._id, role: user.role },
-        process.env.JWT_SECRET || 'secretkey',
+        getJwtSecret(),
         { expiresIn: '7d' }
     );
 

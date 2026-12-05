@@ -4,8 +4,8 @@ const AuthContext = createContext();
 
 const getStoredUser = () => {
     try {
-        const raw = localStorage.getItem('user');
-        return raw ? JSON.parse(raw) : null;
+        const storedUser = localStorage.getItem('user');
+        return storedUser ? JSON.parse(storedUser) : null;
     } catch {
         return null;
     }
