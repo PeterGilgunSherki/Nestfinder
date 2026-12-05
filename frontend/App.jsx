@@ -1,29 +1,33 @@
-import React from 'react';
+// frontend/App.jsx
+import React, { Suspense, lazy } from 'react';
 import { Routes, Route } from 'react-router-dom';
 import Homepage from './components/homepage';
-import Search from './components/search';
-import Login from './components/login';
-import Register from './components/register';
 import ProtectedRoute from './components/protectedRoute';
-import Dashboard from './components/dashboard';
+
+const Search = lazy(() => import('./components/search'));
+const Login = lazy(() => import('./components/login'));
+const Register = lazy(() => import('./components/register'));
+const Dashboard = lazy(() => import('./components/dashboard'));
 
 function App() {
-  return (
-    <Routes>
-      <Route path="/" element={<Homepage />} />
-      <Route path="/search" element={<Search />} /> {/* Public Search Route */}
-      <Route path="/login" element={<Login />} />
-      <Route path="/register" element={<Register />} />
-      <Route 
-        path="/dashboard" 
-        element={
-        <ProtectedRoute>
-            <Dashboard />
-        </ProtectedRoute>
-    } 
-    />
-    </Routes>
-  );
+    return (
+        <Suspense fallback={<div style={{ padding: '2rem', textAlign: 'center' }}>Loading...</div>}>
+            <Routes>
+                <Route path="/" element={<Homepage />} />
+                <Route path="/search" element={<Search />} />
+                <Route path="/login" element={<Login />} />
+                <Route path="/register" element={<Register />} />
+                <Route
+                    path="/dashboard"
+                    element={
+                        <ProtectedRoute allowedRoles={['seeker', 'host', 'admin']}>
+                            <Dashboard />
+                        </ProtectedRoute>
+                    }
+                />
+            </Routes>
+        </Suspense>
+    );
 }
 
 export default App;

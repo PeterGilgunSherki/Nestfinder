@@ -1,12 +1,20 @@
+// backend/routes/listingRoutes.js
 const express = require('express');
 const router = express.Router();
-const protect = require('../middlewares/authMiddleware');
+const { protect, restrictTo } = require('../middlewares/authMiddleware');
 const upload = require('../middlewares/uploadMiddleware');
-const { getListings, createListing, updateListing, deleteListing } = require('../controllers/listingController');
+const {
+    getListings,
+    getListingById,
+    createListing,
+    updateListing,
+    deleteListing
+} = require('../controllers/listingController');
 
 router.get('/', getListings);
-router.post('/', protect, upload.single('image'), createListing);
-router.put('/:id', protect, updateListing);
-router.delete('/:id', protect, deleteListing);
+router.get('/:id', getListingById);
+router.post('/', protect, restrictTo('host', 'admin'), upload.single('image'), createListing);
+router.put('/:id', protect, restrictTo('host', 'admin'), upload.single('image'), updateListing);
+router.delete('/:id', protect, restrictTo('host', 'admin'), deleteListing);
 
 module.exports = router;
