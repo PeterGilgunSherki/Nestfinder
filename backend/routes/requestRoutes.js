@@ -14,7 +14,7 @@ const statusSchema = Joi.object({
     status: Joi.string().valid('pending', 'accepted', 'declined').required()
 });
 
-// POST /api/requests - Authenticated user (seeker) sends a support request
+// POST /api/requests - Authenticated user sends a support request
 router.post('/', protect, async (req, res, next) => {
     try {
         const { error, value } = createRequestSchema.validate(req.body);
