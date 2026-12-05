@@ -1,93 +1,124 @@
-import React, { useState, useEffect } from 'react';
+// frontend/components/dashboard.jsx
+import React, { useState, useEffect, useMemo } from 'react';
 import axios from 'axios';
+import { useDispatch, useSelector } from 'react-redux';
 import { useAuthContext } from '../context/AuthContext';
+import { fetchListings, createListing, deleteListing } from '../redux/listingsSlice';
 import { useNavigate } from 'react-router-dom';
 import './homepage.css';
 
+const API_BASE = 'https://nestfinder-sxcw.onrender.com/api';
+
+const INITIAL_FORM = {
+    title: '',
+    location: '',
+    spaceType: 'Spare Room',
+    price: 0,
+    beds: 1,
+    baths: 1,
+    maxDuration: 14,
+    rules: 'Quiet hours after 10 PM, pet friendly'
+};
+
 const Dashboard = () => {
     const { user, userToken, logoutUser } = useAuthContext();
+    const dispatch = useDispatch();
     const navigate = useNavigate();
 
-    // Host Form State
-    const [formData, setFormData] = useState({
-        title: '',
-        location: '',
-        spaceType: 'Spare Room',
-        price: 0,
-        beds: 1,
-        baths: 1,
-        maxDuration: 14,
-        rules: 'Quiet hours after 10 PM, pet friendly',
-        image: ''
-    });
+    const { items: allListings, status: listingsStatus } = useSelector((state) => state.listings);
 
-    const [myListings, setMyListings] = useState([]);
+    const [formData, setFormData] = useState(INITIAL_FORM);
+    const [imageFile, setImageFile] = useState(null);
+    const [imagePreview, setImagePreview] = useState('');
+    const [formError, setFormError] = useState('');
     const [requests, setRequests] = useState([]);
     const [loading, setLoading] = useState(false);
     const [message, setMessage] = useState('');
 
     const userId = user?.id || user?._id;
 
-    // Fetch listings and requests
     useEffect(() => {
-        fetchListings();
-        if (userId) {
-            fetchRequests();
+        if (listingsStatus === 'idle') {
+            dispatch(fetchListings());
         }
-    }, [userId]);
+    }, [listingsStatus, dispatch]);
 
-    const fetchListings = async () => {
-        try {
-            const res = await axios.get('https://nestfinder-sxcw.onrender.com/api/listings');
-            if (user?.role === 'host' && userId) {
-                setMyListings(res.data.filter(item => item.user === userId || item.user?._id === userId));
-            } else {
-                setMyListings(res.data);
+    useEffect(() => {
+        const loadHostRequests = async () => {
+            if (user?.role === 'host' && userId && userToken) {
+                try {
+                    const res = await axios.get(`${API_BASE}/requests/host/${userId}`, {
+                        headers: { Authorization: `Bearer ${userToken}` }
+                    });
+                    setRequests(res.data);
+                } catch (err) {
+                    console.error('Failed to fetch requests', err);
+                }
             }
-        } catch (err) {
-            console.error('Failed to fetch listings', err);
-        }
-    };
+        };
+        loadHostRequests();
+    }, [user?.role, userId, userToken]);
 
-    const fetchRequests = async () => {
-        try {
-            if (user?.role === 'host') {
-                const res = await axios.get(`https://nestfinder-sxcw.onrender.com/api/requests/host/${userId}`);
-                setRequests(res.data);
-            }
-        } catch (err) {
-            console.error('Failed to fetch requests', err);
+    const displayedListings = useMemo(() => {
+        if (user?.role === 'host' && userId) {
+            return allListings.filter(
+                (item) => item.user === userId || item.user?._id === userId
+            );
         }
+        return allListings;
+    }, [allListings, user?.role, userId]);
+
+    const validateForm = () => {
+        if (formData.title.trim().length < 3) {
+            return 'Listing title must be at least 3 characters.';
+        }
+        if (formData.location.trim().length < 2) {
+            return 'Please enter a valid city or neighborhood.';
+        }
+        if (Number(formData.price) < 0) {
+            return 'Price cannot be negative.';
+        }
+        if (Number(formData.beds) < 1 || Number(formData.baths) < 0.5) {
+            return 'Please enter valid bed and bath counts.';
+        }
+        if (Number(formData.maxDuration) < 1 || Number(formData.maxDuration) > 365) {
+            return 'Max stay duration must be between 1 and 365 days.';
+        }
+        return '';
     };
 
     const handleFormSubmit = async (e) => {
         e.preventDefault();
-        setLoading(true);
         setMessage('');
+        const validationMsg = validateForm();
+        if (validationMsg) {
+            setFormError(validationMsg);
+            return;
+        }
+        setFormError('');
+        setLoading(true);
 
         try {
-            await axios.post(
-                'https://nestfinder-sxcw.onrender.com/api/listings',
-                formData,
-                { headers: { Authorization: `Bearer ${userToken}` } }
-            );
-            setMessage('Space posted successfully!');
-            
-            setFormData({
-                title: '',
-                location: '',
-                spaceType: 'Spare Room',
-                price: 0,
-                beds: 1,
-                baths: 1,
-                maxDuration: 14,
-                rules: '',
-                image: ''
-            });
+            const payload = new FormData();
+            payload.append('title', formData.title.trim());
+            payload.append('location', formData.location.trim());
+            payload.append('spaceType', formData.spaceType);
+            payload.append('price', Number(formData.price));
+            payload.append('beds', Number(formData.beds));
+            payload.append('baths', Number(formData.baths));
+            payload.append('maxDuration', Number(formData.maxDuration));
+            payload.append('rules', formData.rules);
+            if (imageFile) {
+                payload.append('image', imageFile);
+            }
 
-            fetchListings();
+            await dispatch(createListing({ formData: payload, token: userToken })).unwrap();
+            setMessage('Space posted successfully!');
+            setFormData(INITIAL_FORM);
+            setImageFile(null);
+            setImagePreview('');
         } catch (err) {
-            setMessage(err.response?.data?.message || 'Failed to post space');
+            setMessage(typeof err === 'string' ? err : 'Failed to post space');
         } finally {
             setLoading(false);
         }
@@ -96,41 +127,64 @@ const Dashboard = () => {
     const handleDelete = async (id) => {
         if (!window.confirm('Are you sure you want to remove this space?')) return;
         try {
-            await axios.delete(`https://nestfinder-sxcw.onrender.com/api/listings/${id}`, {
-                headers: { Authorization: `Bearer ${userToken}` }
-            });
-            fetchListings();
+            await dispatch(deleteListing({ id, token: userToken })).unwrap();
+        } catch {
+            setMessage('Failed to delete listing');
+        }
+    };
+
+    const handleRequestStatus = async (requestId, nextStatus) => {
+        try {
+            const res = await axios.patch(
+                `${API_BASE}/requests/${requestId}/status`,
+                { status: nextStatus },
+                { headers: { Authorization: `Bearer ${userToken}` } }
+            );
+            setRequests((prev) =>
+                prev.map((reqItem) =>
+                    reqItem._id === requestId ? { ...reqItem, status: res.data.status } : reqItem
+                )
+            );
         } catch (err) {
-            alert('Failed to delete listing');
+            setMessage(err.response?.data?.message || 'Failed to update request status');
         }
     };
 
     const handleRequestSupport = async (listing) => {
         try {
-            await axios.post('https://nestfinder-sxcw.onrender.com/api/requests', {
-                listingId: listing._id,
-                seekerId: userId,
-                message: "Hello, I am requesting support for this safe space."
-            });
-            alert(`Support request sent successfully to the host for "${listing.title}"!`);
+            await axios.post(
+                `${API_BASE}/requests`,
+                {
+                    listingId: listing._id,
+                    message: 'Hello, I am requesting support for this safe space.'
+                },
+                { headers: { Authorization: `Bearer ${userToken}` } }
+            );
+            setMessage(`Support request sent successfully to the host for "${listing.title}"!`);
         } catch (err) {
-            alert(err.response?.data?.message || 'Failed to send support request');
+            setMessage(err.response?.data?.message || 'Failed to send support request');
         }
     };
 
     const handleImageUpload = (e) => {
-        const file = e.target.files[0];
-        if (file) {
-            if (file.size > 2 * 1024 * 1024) {
-                alert('File size is too large. Please select an image under 2MB.');
-                return;
-            }
-            const reader = new FileReader();
-            reader.onloadend = () => {
-                setFormData(prev => ({ ...prev, image: reader.result }));
-            };
-            reader.readAsDataURL(file);
+        const file = e.target.files?.[0];
+        if (!file) return;
+
+        const allowedTypes = ['image/png', 'image/jpeg', 'image/webp'];
+        if (!allowedTypes.includes(file.type)) {
+            setFormError('Only PNG, JPG, or WEBP images are allowed.');
+            return;
         }
+        if (file.size > 2 * 1024 * 1024) {
+            setFormError('File size is too large. Please select an image under 2MB.');
+            return;
+        }
+
+        setFormError('');
+        setImageFile(file);
+        const reader = new FileReader();
+        reader.onloadend = () => setImagePreview(reader.result);
+        reader.readAsDataURL(file);
     };
 
     const quickExit = () => {
@@ -139,7 +193,6 @@ const Dashboard = () => {
 
     return (
         <div style={{ maxWidth: '1100px', margin: '2rem auto', padding: '0 1.5rem' }}>
-            {/* Top Navigation Bar */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '1.5rem', borderBottom: '1px solid #e2e8f0' }}>
                 <div>
                     <h1 style={{ fontSize: '1.75rem', color: '#0f172a', margin: 0 }}>
@@ -151,41 +204,84 @@ const Dashboard = () => {
                 </div>
                 <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
                     {user?.role === 'seeker' && (
-                        <button 
-                            onClick={quickExit} 
-                            style={{ backgroundColor: '#dc2626', color: '#fff', border: 'none', padding: '0.6rem 1rem', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}>
-                            <i className="fa-solid fa-person-running"></i> Quick Exit
+                        <button
+                            type="button"
+                            onClick={quickExit}
+                            style={{ backgroundColor: '#dc2626', color: '#fff', border: 'none', padding: '0.6rem 1rem', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}
+                        >
+                            Quick Exit
                         </button>
                     )}
-                    <button 
-                        onClick={() => { logoutUser(); navigate('/'); }} 
-                        style={{ backgroundColor: 'transparent', border: '1px solid #cbd5e1', padding: '0.6rem 1rem', borderRadius: '6px', cursor: 'pointer' }}>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            logoutUser();
+                            navigate('/');
+                        }}
+                        style={{ backgroundColor: 'transparent', border: '1px solid #cbd5e1', padding: '0.6rem 1rem', borderRadius: '6px', cursor: 'pointer' }}
+                    >
                         Sign Out
                     </button>
                 </div>
             </div>
 
-            {/* HOST DASHBOARD VIEW */}
+            {message && (
+                <p
+                    style={{
+                        marginTop: '1rem',
+                        padding: '0.65rem 0.9rem',
+                        borderRadius: '6px',
+                        backgroundColor: message.includes('success') ? '#dcfce7' : '#fee2e2',
+                        color: message.includes('success') ? '#166534' : '#991b1b',
+                        fontSize: '0.9rem'
+                    }}
+                >
+                    {message}
+                </p>
+            )}
+
             {user?.role === 'host' ? (
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2rem', marginTop: '2rem' }}>
-                    {/* Post Space Form */}
                     <div style={{ backgroundColor: '#ffffff', padding: '1.75rem', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
                         <h2 style={{ fontSize: '1.25rem', marginBottom: '1rem', color: '#0f172a' }}>Offer a Safe Space</h2>
-                        {message && <p style={{ padding: '0.5rem', borderRadius: '4px', backgroundColor: message.includes('success') ? '#dcfce7' : '#fee2e2', color: message.includes('success') ? '#166534' : '#991b1b', fontSize: '0.9rem' }}>{message}</p>}
-                        
+                        {formError && (
+                            <p style={{ padding: '0.5rem', borderRadius: '4px', backgroundColor: '#fee2e2', color: '#991b1b', fontSize: '0.9rem' }}>
+                                {formError}
+                            </p>
+                        )}
+
                         <form onSubmit={handleFormSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                             <div>
                                 <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.25rem' }}>Listing Title</label>
-                                <input type="text" placeholder="e.g. Peaceful Private Bedroom" value={formData.title} onChange={(e) => setFormData({...formData, title: e.target.value})} required style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }} />
+                                <input
+                                    type="text"
+                                    placeholder="e.g. Peaceful Private Bedroom"
+                                    value={formData.title}
+                                    onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+                                    required
+                                    style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                                />
                             </div>
+
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                                 <div>
                                     <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.25rem' }}>City / Neighborhood</label>
-                                    <input type="text" placeholder="e.g. Tel Aviv" value={formData.location} onChange={(e) => setFormData({...formData, location: e.target.value})} required style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }} />
+                                    <input
+                                        type="text"
+                                        placeholder="e.g. Tel Aviv"
+                                        value={formData.location}
+                                        onChange={(e) => setFormData({ ...formData, location: e.target.value })}
+                                        required
+                                        style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                                    />
                                 </div>
                                 <div>
                                     <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.25rem' }}>Space Type</label>
-                                    <select value={formData.spaceType} onChange={(e) => setFormData({...formData, spaceType: e.target.value})} style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}>
+                                    <select
+                                        value={formData.spaceType}
+                                        onChange={(e) => setFormData({ ...formData, spaceType: e.target.value })}
+                                        style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                                    >
                                         <option value="Spare Room">Spare Room</option>
                                         <option value="Living Room Couch">Living Room Couch</option>
                                         <option value="In-law Suite">In-law Suite</option>
@@ -193,89 +289,147 @@ const Dashboard = () => {
                                     </select>
                                 </div>
                             </div>
+
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.75rem' }}>
                                 <div>
                                     <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.25rem' }}>Price ($/mo)</label>
-                                    <input type="number" min="0" value={formData.price} onChange={(e) => setFormData({...formData, price: Number(e.target.value)})} style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }} />
+                                    <input
+                                        type="number"
+                                        min="0"
+                                        value={formData.price}
+                                        onChange={(e) => setFormData({ ...formData, price: Number(e.target.value) })}
+                                        style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                                    />
                                 </div>
                                 <div>
                                     <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.25rem' }}>Max Days</label>
-                                    <input type="number" min="1" value={formData.maxDuration} onChange={(e) => setFormData({...formData, maxDuration: Number(e.target.value)})} style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }} />
+                                    <input
+                                        type="number"
+                                        min="1"
+                                        value={formData.maxDuration}
+                                        onChange={(e) => setFormData({ ...formData, maxDuration: Number(e.target.value) })}
+                                        style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                                    />
                                 </div>
                                 <div>
                                     <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.25rem' }}>Beds</label>
-                                    <input type="number" min="1" value={formData.beds} onChange={(e) => setFormData({...formData, beds: Number(e.target.value)})} style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }} />
+                                    <input
+                                        type="number"
+                                        min="1"
+                                        value={formData.beds}
+                                        onChange={(e) => setFormData({ ...formData, beds: Number(e.target.value) })}
+                                        style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                                    />
                                 </div>
                             </div>
+
                             <div>
                                 <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.25rem' }}>House Rules & Boundaries</label>
-                                <textarea rows="3" value={formData.rules} onChange={(e) => setFormData({...formData, rules: e.target.value})} style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}></textarea>
+                                <textarea
+                                    rows="3"
+                                    value={formData.rules}
+                                    onChange={(e) => setFormData({ ...formData, rules: e.target.value })}
+                                    style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                                />
                             </div>
+
                             <div>
                                 <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.25rem' }}>Upload Space Photo</label>
-                                <input 
-                                    type="file" 
-                                    accept="image/*" 
-                                    onChange={handleImageUpload} 
-                                    style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#fff' }} 
+                                <input
+                                    type="file"
+                                    accept="image/png,image/jpeg,image/webp"
+                                    onChange={handleImageUpload}
+                                    style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#fff' }}
                                 />
-                                {formData.image && (
+                                {imagePreview && (
                                     <div style={{ marginTop: '0.5rem' }}>
-                                        <img 
-                                            src={formData.image} 
-                                            alt="Preview" 
-                                            style={{ width: '100%', height: '140px', objectFit: 'cover', borderRadius: '6px' }} 
+                                        <img
+                                            src={imagePreview}
+                                            alt="Preview"
+                                            style={{ width: '100%', height: '140px', objectFit: 'cover', borderRadius: '6px' }}
                                         />
                                     </div>
                                 )}
                             </div>
-                            <button type="submit" disabled={loading} style={{ padding: '0.75rem', backgroundColor: '#2563eb', color: 'white', border: 'none', borderRadius: '6px', fontWeight: 'bold', cursor: 'pointer' }}>
+
+                            <button
+                                type="submit"
+                                disabled={loading}
+                                style={{ padding: '0.75rem', backgroundColor: '#2563eb', color: 'white', border: 'none', borderRadius: '6px', fontWeight: 'bold', cursor: 'pointer' }}
+                            >
                                 {loading ? 'Publishing...' : 'Publish Space Offer'}
                             </button>
                         </form>
                     </div>
 
-                    {/* Right Panel: Incoming Requests & Offered Spaces */}
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
-                        {/* Incoming Support Requests */}
                         <div style={{ backgroundColor: '#ffffff', padding: '1.5rem', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
-                            <h2 style={{ fontSize: '1.25rem', marginBottom: '1rem', color: '#0f172a' }}>📬 Incoming Requests ({requests.length})</h2>
+                            <h2 style={{ fontSize: '1.25rem', marginBottom: '1rem', color: '#0f172a' }}>Incoming Requests ({requests.length})</h2>
                             {requests.length === 0 ? (
                                 <p style={{ color: '#64748b', fontSize: '0.9rem' }}>No seekers have contacted you yet.</p>
                             ) : (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                                    {requests.map((req) => (
-                                        <div key={req._id} style={{ border: '1px solid #cbd5e1', padding: '1rem', borderRadius: '8px', backgroundColor: '#f8fafc' }}>
+                                    {requests.map((reqItem) => (
+                                        <div
+                                            key={reqItem._id}
+                                            style={{ border: '1px solid #cbd5e1', padding: '1rem', borderRadius: '8px', backgroundColor: '#f8fafc' }}
+                                        >
                                             <p style={{ margin: '0 0 0.25rem 0', fontWeight: '600', color: '#1e293b' }}>
-                                                {req.listing?.title || 'Safe Space'} ({req.listing?.location})
+                                                {reqItem.listing?.title || 'Safe Space'} ({reqItem.listing?.location})
                                             </p>
                                             <p style={{ margin: '0 0 0.5rem 0', fontSize: '0.85rem', color: '#475569' }}>
-                                                👤 Seeker Contact: <strong>{req.seeker?.email}</strong>
+                                                Seeker Contact: <strong>{reqItem.seeker?.email}</strong> — Status: <strong>{reqItem.status}</strong>
                                             </p>
-                                            <p style={{ margin: 0, fontStyle: 'italic', color: '#64748b', fontSize: '0.85rem' }}>
-                                                "{req.message}"
+                                            <p style={{ margin: '0 0 0.75rem 0', fontStyle: 'italic', color: '#64748b', fontSize: '0.85rem' }}>
+                                                "{reqItem.message}"
                                             </p>
+                                            <div style={{ display: 'flex', gap: '0.5rem' }}>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleRequestStatus(reqItem._id, 'accepted')}
+                                                    style={{ padding: '0.4rem 0.75rem', backgroundColor: '#16a34a', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer', fontSize: '0.8rem' }}
+                                                >
+                                                    Accept
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleRequestStatus(reqItem._id, 'declined')}
+                                                    style={{ padding: '0.4rem 0.75rem', backgroundColor: '#dc2626', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer', fontSize: '0.8rem' }}
+                                                >
+                                                    Decline
+                                                </button>
+                                            </div>
                                         </div>
                                     ))}
                                 </div>
                             )}
                         </div>
 
-                        {/* Manage Posted Spaces */}
                         <div>
                             <h2 style={{ fontSize: '1.25rem', marginBottom: '1rem', color: '#0f172a' }}>Your Offered Spaces</h2>
-                            {myListings.length === 0 ? (
+                            {displayedListings.length === 0 ? (
                                 <p style={{ color: '#64748b' }}>You haven't posted any spaces yet.</p>
                             ) : (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                                    {myListings.map((item) => (
-                                        <div key={item._id} style={{ backgroundColor: '#ffffff', padding: '1.25rem', borderRadius: '8px', border: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    {displayedListings.map((item) => (
+                                        <div
+                                            key={item._id}
+                                            style={{ backgroundColor: '#ffffff', padding: '1.25rem', borderRadius: '8px', border: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                                        >
                                             <div>
                                                 <h3 style={{ margin: 0, fontSize: '1rem', color: '#0f172a' }}>{item.title}</h3>
-                                                <p style={{ margin: '0.25rem 0', color: '#64748b', fontSize: '0.85rem' }}>{item.location} • {item.price === 0 ? 'Free' : `$${item.price}/mo`}</p>
-                                                <span style={{ fontSize: '0.75rem', backgroundColor: '#f1f5f9', padding: '0.2rem 0.5rem', borderRadius: '4px' }}>Max Stay: {item.maxDuration || item.sqft} days</span>
+                                                <p style={{ margin: '0.25rem 0', color: '#64748b', fontSize: '0.85rem' }}>
+                                                    {item.location} • {item.price === 0 ? 'Free' : `$${item.price}/mo`}
+                                                </p>
+                                                <span style={{ fontSize: '0.75rem', backgroundColor: '#f1f5f9', padding: '0.2rem 0.5rem', borderRadius: '4px' }}>
+                                                    Max Stay: {item.maxDuration || item.sqft || 14} days
+                                                </span>
                                             </div>
-                                            <button onClick={() => handleDelete(item._id)} style={{ backgroundColor: '#fee2e2', color: '#ef4444', border: 'none', padding: '0.5rem 0.75rem', borderRadius: '6px', cursor: 'pointer', fontSize: '0.85rem' }}>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleDelete(item._id)}
+                                                style={{ backgroundColor: '#fee2e2', color: '#ef4444', border: 'none', padding: '0.5rem 0.75rem', borderRadius: '6px', cursor: 'pointer', fontSize: '0.85rem' }}
+                                            >
                                                 Remove
                                             </button>
                                         </div>
@@ -286,7 +440,6 @@ const Dashboard = () => {
                     </div>
                 </div>
             ) : (
-                /* SEEKER DASHBOARD VIEW */
                 <div style={{ marginTop: '2rem' }}>
                     <div style={{ backgroundColor: '#f0f9ff', border: '1px solid #bae6fd', padding: '1.5rem', borderRadius: '12px', marginBottom: '2rem' }}>
                         <h2 style={{ color: '#0369a1', marginTop: 0, fontSize: '1.25rem' }}>Safety & Privacy Checklist</h2>
@@ -299,27 +452,35 @@ const Dashboard = () => {
 
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
                         <h2 style={{ fontSize: '1.25rem', color: '#0f172a', margin: 0 }}>Explore Safe Spaces Nearby</h2>
-                        <button onClick={() => navigate('/search')} style={{ backgroundColor: '#2563eb', color: '#ffffff', padding: '0.6rem 1.25rem', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: '600' }}>
+                        <button
+                            type="button"
+                            onClick={() => navigate('/search')}
+                            style={{ backgroundColor: '#2563eb', color: '#ffffff', padding: '0.6rem 1.25rem', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: '600' }}
+                        >
                             Browse All Postings
                         </button>
                     </div>
 
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '1.5rem' }}>
-                        {myListings.slice(0, 6).map((listing) => (
-                            <div key={listing._id} style={{ backgroundColor: '#ffffff', borderRadius: '10px', padding: '1.25rem', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                        {displayedListings.slice(0, 6).map((listing) => (
+                            <div
+                                key={listing._id}
+                                style={{ backgroundColor: '#ffffff', borderRadius: '10px', padding: '1.25rem', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
+                            >
                                 <div>
                                     <span style={{ backgroundColor: '#dcfce7', color: '#166534', padding: '0.2rem 0.5rem', borderRadius: '12px', fontSize: '0.75rem', fontWeight: 'bold' }}>
                                         {listing.price === 0 ? 'Free Accommodation' : `$${listing.price}/mo`}
                                     </span>
                                     <h3 style={{ fontSize: '1.1rem', margin: '0.75rem 0 0.25rem 0' }}>{listing.title}</h3>
-                                    <p style={{ color: '#64748b', fontSize: '0.85rem', margin: 0 }}>📍 {listing.location}</p>
+                                    <p style={{ color: '#64748b', fontSize: '0.85rem', margin: 0 }}>{listing.location}</p>
                                     <div style={{ margin: '1rem 0', fontSize: '0.85rem', color: '#334155' }}>
-                                        <p style={{ margin: '0.25rem 0' }}>⏱️ Max Stay: <strong>{listing.maxDuration || listing.sqft || 14} days</strong></p>
-                                        <p style={{ margin: '0.25rem 0' }}>🏡 Space: <strong>{listing.spaceType || 'Spare Room'}</strong></p>
+                                        <p style={{ margin: '0.25rem 0' }}>Max Stay: <strong>{listing.maxDuration || listing.sqft || 14} days</strong></p>
+                                        <p style={{ margin: '0.25rem 0' }}>Space: <strong>{listing.spaceType || 'Spare Room'}</strong></p>
                                     </div>
                                 </div>
-                                <button 
-                                    onClick={() => handleRequestSupport(listing)} 
+                                <button
+                                    type="button"
+                                    onClick={() => handleRequestSupport(listing)}
                                     style={{ width: '100%', padding: '0.6rem', backgroundColor: '#2563eb', color: '#ffffff', border: 'none', borderRadius: '6px', fontWeight: '600', cursor: 'pointer' }}
                                 >
                                     Request Support

@@ -1,13 +1,16 @@
+// frontend/components/login.jsx
 import React, { useState } from 'react';
 import axios from 'axios';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuthContext } from '../context/AuthContext';
 import './homepage.css';
 
+const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 const Login = () => {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
-    const [role, setRole] = useState('seeker'); // Added role state
+    const [role, setRole] = useState('seeker');
     const [error, setError] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const { loginUser } = useAuthContext();
@@ -15,14 +18,21 @@ const Login = () => {
 
     const handleLogin = async (e) => {
         e.preventDefault();
-        if (!email || !password) return setError('Please enter both email and password');
+        if (!emailRegex.test(email.trim())) {
+            return setError('Please enter a valid email address.');
+        }
+        if (password.length < 6) {
+            return setError('Password must be at least 6 characters.');
+        }
 
         setIsLoading(true);
         setError('');
 
         try {
-            // Pass role along with email and password
-            const response = await axios.post('https://nestfinder-sxcw.onrender.com/api/auth/login', { email, password, role });
+            const response = await axios.post(
+                'https://nestfinder-sxcw.onrender.com/api/auth/login',
+                { email: email.trim(), password, role }
+            );
             loginUser(response.data.token, response.data.user);
             navigate('/dashboard');
         } catch (err) {
@@ -40,7 +50,6 @@ const Login = () => {
             {error && <div style={{ backgroundColor: '#fee2e2', color: '#ef4444', padding: '0.75rem', borderRadius: '6px', marginBottom: '1rem', fontSize: '0.9rem' }}>{error}</div>}
 
             <form onSubmit={handleLogin}>
-                {/* Role Selector Slot */}
                 <div style={{ marginBottom: '1.25rem' }}>
                     <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', fontSize: '0.9rem' }}>Logging in as...</label>
                     <select value={role} onChange={(e) => setRole(e.target.value)} style={{ width: '100%', padding: '0.75rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}>

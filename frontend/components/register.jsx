@@ -1,13 +1,16 @@
+// frontend/components/register.jsx
 import React, { useState } from 'react';
 import axios from 'axios';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuthContext } from '../context/AuthContext';
 import './homepage.css';
 
+const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 const Register = () => {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
-    const [role, setRole] = useState('seeker'); // Default to seeker
+    const [role, setRole] = useState('seeker');
     const [error, setError] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const { loginUser } = useAuthContext();
@@ -15,13 +18,23 @@ const Register = () => {
 
     const handleRegister = async (e) => {
         e.preventDefault();
-        if (!email || !password || !role) return setError('All fields are required');
+        setError('');
+
+        if (!emailRegex.test(email.trim())) {
+            return setError('Please enter a valid email address.');
+        }
+        if (password.length < 6) {
+            return setError('Password must be at least 6 characters long.');
+        }
 
         setIsLoading(true);
         try {
-            const response = await axios.post('https://nestfinder-sxcw.onrender.com/api/auth/register', { email, password, role });
+            const response = await axios.post(
+                'https://nestfinder-sxcw.onrender.com/api/auth/register',
+                { email: email.trim(), password, role }
+            );
             loginUser(response.data.token, response.data.user);
-            navigate('/dashboard'); // Route to dashboard after success
+            navigate('/dashboard');
         } catch (err) {
             setError(err.response?.data?.message || 'Registration failed');
         } finally {
@@ -33,9 +46,9 @@ const Register = () => {
         <div style={{ maxWidth: '450px', margin: '4rem auto', padding: '2.5rem', border: '1px solid #e2e8f0', borderRadius: '12px', backgroundColor: '#ffffff', boxShadow: '0 10px 25px -5px rgba(0,0,0,0.1)' }}>
             <h2 style={{ marginBottom: '0.5rem', color: '#0f172a' }}>Join the NestFinder Community</h2>
             <p style={{ color: '#64748b', marginBottom: '2rem', fontSize: '0.95rem' }}>A safe space is just a few steps away. Your privacy is our priority.</p>
-            
+
             {error && <div style={{ backgroundColor: '#fee2e2', color: '#ef4444', padding: '0.75rem', borderRadius: '6px', marginBottom: '1rem', fontSize: '0.9rem' }}>{error}</div>}
-            
+
             <form onSubmit={handleRegister}>
                 <div style={{ marginBottom: '1.25rem' }}>
                     <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', fontSize: '0.9rem' }}>I want to...</label>
