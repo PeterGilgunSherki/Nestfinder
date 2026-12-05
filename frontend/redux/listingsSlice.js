@@ -34,11 +34,12 @@ export const createListing = createAsyncThunk(
 
 export const updateListing = createAsyncThunk(
     'listings/updateListing',
-    async ({ id, payload, token }, { rejectWithValue }) => {
+    async ({ id, formData, token }, { rejectWithValue }) => {
         try {
-            const response = await axios.put(`${API_URL}/${id}`, payload, {
+            const response = await axios.put(`${API_URL}/${id}`, formData, {
                 headers: {
-                    Authorization: `Bearer ${token}`
+                    Authorization: `Bearer ${token}`,
+                    'Content-Type': 'multipart/form-data'
                 }
             });
             return response.data;
@@ -101,11 +102,20 @@ const listingsSlice = createSlice({
                 state.mutationStatus = 'failed';
                 state.error = action.payload;
             })
+            .addCase(updateListing.pending, (state) => {
+                state.mutationStatus = 'loading';
+                state.error = null;
+            })
             .addCase(updateListing.fulfilled, (state, action) => {
-                const idx = state.items.findIndex((item) => item._id === action.payload._id);
-                if (idx !== -1) {
-                    state.items[idx] = action.payload;
+                state.mutationStatus = 'succeeded';
+                const index = state.items.findIndex((item) => item._id === action.payload._id);
+                if (index !== -1) {
+                    state.items[index] = action.payload;
                 }
+            })
+            .addCase(updateListing.rejected, (state, action) => {
+                state.mutationStatus = 'failed';
+                state.error = action.payload;
             })
             .addCase(deleteListing.fulfilled, (state, action) => {
                 state.items = state.items.filter((item) => item._id !== action.payload);

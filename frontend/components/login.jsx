@@ -1,4 +1,3 @@
-// frontend/components/login.jsx
 import React, { useState } from 'react';
 import axios from 'axios';
 import { useNavigate, Link } from 'react-router-dom';
@@ -11,23 +10,34 @@ const Login = () => {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [role, setRole] = useState('seeker');
+    const [fieldErrors, setFieldErrors] = useState({});
     const [error, setError] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const { loginUser } = useAuthContext();
     const navigate = useNavigate();
 
-    const handleLogin = async (e) => {
-        e.preventDefault();
+    const validateForm = () => {
+        const errors = {};
         if (!emailRegex.test(email.trim())) {
-            return setError('Please enter a valid email address.');
+            errors.email = 'Please enter a valid email address.';
         }
         if (password.length < 6) {
-            return setError('Password must be at least 6 characters.');
+            errors.password = 'Password must be at least 6 characters.';
         }
+        return errors;
+    };
+
+    const handleLogin = async (e) => {
+        e.preventDefault();
+        setError('');
+        const errors = validateForm();
+        if (Object.keys(errors).length > 0) {
+            setFieldErrors(errors);
+            return;
+        }
+        setFieldErrors({});
 
         setIsLoading(true);
-        setError('');
-
         try {
             const response = await axios.post(
                 'https://nestfinder-sxcw.onrender.com/api/auth/login',
@@ -49,7 +59,7 @@ const Login = () => {
 
             {error && <div style={{ backgroundColor: '#fee2e2', color: '#ef4444', padding: '0.75rem', borderRadius: '6px', marginBottom: '1rem', fontSize: '0.9rem' }}>{error}</div>}
 
-            <form onSubmit={handleLogin}>
+            <form onSubmit={handleLogin} noValidate>
                 <div style={{ marginBottom: '1.25rem' }}>
                     <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', fontSize: '0.9rem' }}>Logging in as...</label>
                     <select value={role} onChange={(e) => setRole(e.target.value)} style={{ width: '100%', padding: '0.75rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}>
@@ -60,12 +70,24 @@ const Login = () => {
 
                 <div style={{ marginBottom: '1.25rem' }}>
                     <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', fontSize: '0.9rem' }}>Email Address</label>
-                    <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required style={{ width: '100%', padding: '0.75rem', borderRadius: '6px', border: '1px solid #cbd5e1' }} />
+                    <input
+                        type="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        style={{ width: '100%', padding: '0.75rem', borderRadius: '6px', border: `1px solid ${fieldErrors.email ? '#dc2626' : '#cbd5e1'}` }}
+                    />
+                    {fieldErrors.email && <span style={{ color: '#dc2626', fontSize: '0.8rem' }}>{fieldErrors.email}</span>}
                 </div>
 
                 <div style={{ marginBottom: '1.5rem' }}>
                     <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', fontSize: '0.9rem' }}>Password</label>
-                    <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required style={{ width: '100%', padding: '0.75rem', borderRadius: '6px', border: '1px solid #cbd5e1' }} />
+                    <input
+                        type="password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        style={{ width: '100%', padding: '0.75rem', borderRadius: '6px', border: `1px solid ${fieldErrors.password ? '#dc2626' : '#cbd5e1'}` }}
+                    />
+                    {fieldErrors.password && <span style={{ color: '#dc2626', fontSize: '0.8rem' }}>{fieldErrors.password}</span>}
                 </div>
 
                 <button type="submit" disabled={isLoading} style={{ width: '100%', padding: '0.85rem', background: '#2563eb', color: 'white', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: '600', fontSize: '1rem' }}>

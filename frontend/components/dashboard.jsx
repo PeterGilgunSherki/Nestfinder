@@ -1,9 +1,13 @@
-// frontend/components/dashboard.jsx
 import React, { useState, useEffect, useMemo } from 'react';
 import axios from 'axios';
 import { useDispatch, useSelector } from 'react-redux';
 import { useAuthContext } from '../context/AuthContext';
-import { fetchListings, createListing, deleteListing } from '../redux/listingsSlice';
+import {
+    fetchListings,
+    createListing,
+    updateListing,
+    deleteListing
+} from '../redux/listingsSlice';
 import { useNavigate } from 'react-router-dom';
 import './homepage.css';
 
@@ -28,9 +32,10 @@ const Dashboard = () => {
     const { items: allListings, status: listingsStatus } = useSelector((state) => state.listings);
 
     const [formData, setFormData] = useState(INITIAL_FORM);
+    const [editingId, setEditingId] = useState(null);
     const [imageFile, setImageFile] = useState(null);
     const [imagePreview, setImagePreview] = useState('');
-    const [formError, setFormError] = useState('');
+    const [fieldErrors, setFieldErrors] = useState({});
     const [requests, setRequests] = useState([]);
     const [loading, setLoading] = useState(false);
     const [message, setMessage] = useState('');
@@ -69,33 +74,71 @@ const Dashboard = () => {
     }, [allListings, user?.role, userId]);
 
     const validateForm = () => {
-        if (formData.title.trim().length < 3) {
-            return 'Listing title must be at least 3 characters.';
+        const errors = {};
+        if (!formData.title.trim() || formData.title.trim().length < 3) {
+            errors.title = 'Title must be at least 3 characters long.';
         }
-        if (formData.location.trim().length < 2) {
-            return 'Please enter a valid city or neighborhood.';
+        if (!formData.location.trim() || formData.location.trim().length < 2) {
+            errors.location = 'City or neighborhood is required (min 2 characters).';
         }
-        if (Number(formData.price) < 0) {
-            return 'Price cannot be negative.';
+        if (Number(formData.price) < 0 || Number.isNaN(Number(formData.price))) {
+            errors.price = 'Price must be 0 or higher.';
         }
-        if (Number(formData.beds) < 1 || Number(formData.baths) < 0.5) {
-            return 'Please enter valid bed and bath counts.';
+        if (!Number.isInteger(Number(formData.beds)) || Number(formData.beds) < 1) {
+            errors.beds = 'At least 1 bed is required.';
         }
-        if (Number(formData.maxDuration) < 1 || Number(formData.maxDuration) > 365) {
-            return 'Max stay duration must be between 1 and 365 days.';
+        if (Number(formData.baths) < 0.5 || Number.isNaN(Number(formData.baths))) {
+            errors.baths = 'At least 0.5 baths is required.';
         }
-        return '';
+        if (
+            !Number.isInteger(Number(formData.maxDuration)) ||
+            Number(formData.maxDuration) < 1 ||
+            Number(formData.maxDuration) > 365
+        ) {
+            errors.maxDuration = 'Max stay must be between 1 and 365 days.';
+        }
+        if (formData.rules.length > 500) {
+            errors.rules = 'House rules cannot exceed 500 characters.';
+        }
+        return errors;
+    };
+
+    const resetForm = () => {
+        setFormData(INITIAL_FORM);
+        setEditingId(null);
+        setImageFile(null);
+        setImagePreview('');
+        setFieldErrors({});
+    };
+
+    const handleStartEdit = (listing) => {
+        setEditingId(listing._id);
+        setMessage('');
+        setFieldErrors({});
+        setImageFile(null);
+        setImagePreview(listing.image || '');
+        setFormData({
+            title: listing.title || '',
+            location: listing.location || '',
+            spaceType: listing.spaceType || 'Spare Room',
+            price: listing.price ?? 0,
+            beds: listing.beds ?? 1,
+            baths: listing.baths ?? 1,
+            maxDuration: listing.maxDuration ?? 14,
+            rules: listing.rules || ''
+        });
     };
 
     const handleFormSubmit = async (e) => {
         e.preventDefault();
         setMessage('');
-        const validationMsg = validateForm();
-        if (validationMsg) {
-            setFormError(validationMsg);
+
+        const errors = validateForm();
+        if (Object.keys(errors).length > 0) {
+            setFieldErrors(errors);
             return;
         }
-        setFormError('');
+        setFieldErrors({});
         setLoading(true);
 
         try {
@@ -107,18 +150,24 @@ const Dashboard = () => {
             payload.append('beds', Number(formData.beds));
             payload.append('baths', Number(formData.baths));
             payload.append('maxDuration', Number(formData.maxDuration));
-            payload.append('rules', formData.rules);
+            payload.append('rules', formData.rules.trim());
             if (imageFile) {
                 payload.append('image', imageFile);
             }
 
-            await dispatch(createListing({ formData: payload, token: userToken })).unwrap();
-            setMessage('Space posted successfully!');
-            setFormData(INITIAL_FORM);
-            setImageFile(null);
-            setImagePreview('');
+            if (editingId) {
+                await dispatch(
+                    updateListing({ id: editingId, formData: payload, token: userToken })
+                ).unwrap();
+                setMessage('Space updated successfully!');
+            } else {
+                await dispatch(createListing({ formData: payload, token: userToken })).unwrap();
+                setMessage('Space posted successfully!');
+            }
+
+            resetForm();
         } catch (err) {
-            setMessage(typeof err === 'string' ? err : 'Failed to post space');
+            setMessage(typeof err === 'string' ? err : 'Failed to save space');
         } finally {
             setLoading(false);
         }
@@ -128,6 +177,10 @@ const Dashboard = () => {
         if (!window.confirm('Are you sure you want to remove this space?')) return;
         try {
             await dispatch(deleteListing({ id, token: userToken })).unwrap();
+            if (editingId === id) {
+                resetForm();
+            }
+            setMessage('Space removed successfully!');
         } catch {
             setMessage('Failed to delete listing');
         }
@@ -172,15 +225,21 @@ const Dashboard = () => {
 
         const allowedTypes = ['image/png', 'image/jpeg', 'image/webp'];
         if (!allowedTypes.includes(file.type)) {
-            setFormError('Only PNG, JPG, or WEBP images are allowed.');
+            setFieldErrors((prev) => ({
+                ...prev,
+                image: 'Only PNG, JPG, or WEBP images are allowed.'
+            }));
             return;
         }
         if (file.size > 2 * 1024 * 1024) {
-            setFormError('File size is too large. Please select an image under 2MB.');
+            setFieldErrors((prev) => ({
+                ...prev,
+                image: 'File size is too large. Please select an image under 2MB.'
+            }));
             return;
         }
 
-        setFormError('');
+        setFieldErrors((prev) => ({ ...prev, image: '' }));
         setImageFile(file);
         const reader = new FileReader();
         reader.onloadend = () => setImagePreview(reader.result);
@@ -189,6 +248,13 @@ const Dashboard = () => {
 
     const quickExit = () => {
         window.location.href = 'https://www.google.com';
+    };
+
+    const errorTextStyle = {
+        color: '#dc2626',
+        fontSize: '0.78rem',
+        marginTop: '0.25rem',
+        display: 'block'
     };
 
     return (
@@ -243,14 +309,22 @@ const Dashboard = () => {
             {user?.role === 'host' ? (
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2rem', marginTop: '2rem' }}>
                     <div style={{ backgroundColor: '#ffffff', padding: '1.75rem', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
-                        <h2 style={{ fontSize: '1.25rem', marginBottom: '1rem', color: '#0f172a' }}>Offer a Safe Space</h2>
-                        {formError && (
-                            <p style={{ padding: '0.5rem', borderRadius: '4px', backgroundColor: '#fee2e2', color: '#991b1b', fontSize: '0.9rem' }}>
-                                {formError}
-                            </p>
-                        )}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+                            <h2 style={{ fontSize: '1.25rem', margin: 0, color: '#0f172a' }}>
+                                {editingId ? 'Edit Offered Space' : 'Offer a Safe Space'}
+                            </h2>
+                            {editingId && (
+                                <button
+                                    type="button"
+                                    onClick={resetForm}
+                                    style={{ backgroundColor: '#f1f5f9', border: 'none', padding: '0.35rem 0.7rem', borderRadius: '6px', cursor: 'pointer', fontSize: '0.8rem' }}
+                                >
+                                    Cancel Edit
+                                </button>
+                            )}
+                        </div>
 
-                        <form onSubmit={handleFormSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                        <form onSubmit={handleFormSubmit} noValidate style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                             <div>
                                 <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.25rem' }}>Listing Title</label>
                                 <input
@@ -258,9 +332,9 @@ const Dashboard = () => {
                                     placeholder="e.g. Peaceful Private Bedroom"
                                     value={formData.title}
                                     onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                                    required
-                                    style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                                    style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: `1px solid ${fieldErrors.title ? '#dc2626' : '#cbd5e1'}` }}
                                 />
+                                {fieldErrors.title && <span style={errorTextStyle}>{fieldErrors.title}</span>}
                             </div>
 
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
@@ -271,9 +345,9 @@ const Dashboard = () => {
                                         placeholder="e.g. Tel Aviv"
                                         value={formData.location}
                                         onChange={(e) => setFormData({ ...formData, location: e.target.value })}
-                                        required
-                                        style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                                        style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: `1px solid ${fieldErrors.location ? '#dc2626' : '#cbd5e1'}` }}
                                     />
+                                    {fieldErrors.location && <span style={errorTextStyle}>{fieldErrors.location}</span>}
                                 </div>
                                 <div>
                                     <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.25rem' }}>Space Type</label>
@@ -290,16 +364,17 @@ const Dashboard = () => {
                                 </div>
                             </div>
 
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.75rem' }}>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: '0.75rem' }}>
                                 <div>
                                     <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.25rem' }}>Price ($/mo)</label>
                                     <input
                                         type="number"
                                         min="0"
                                         value={formData.price}
-                                        onChange={(e) => setFormData({ ...formData, price: Number(e.target.value) })}
-                                        style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                                        onChange={(e) => setFormData({ ...formData, price: e.target.value })}
+                                        style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: `1px solid ${fieldErrors.price ? '#dc2626' : '#cbd5e1'}` }}
                                     />
+                                    {fieldErrors.price && <span style={errorTextStyle}>{fieldErrors.price}</span>}
                                 </div>
                                 <div>
                                     <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.25rem' }}>Max Days</label>
@@ -307,9 +382,10 @@ const Dashboard = () => {
                                         type="number"
                                         min="1"
                                         value={formData.maxDuration}
-                                        onChange={(e) => setFormData({ ...formData, maxDuration: Number(e.target.value) })}
-                                        style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                                        onChange={(e) => setFormData({ ...formData, maxDuration: e.target.value })}
+                                        style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: `1px solid ${fieldErrors.maxDuration ? '#dc2626' : '#cbd5e1'}` }}
                                     />
+                                    {fieldErrors.maxDuration && <span style={errorTextStyle}>{fieldErrors.maxDuration}</span>}
                                 </div>
                                 <div>
                                     <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.25rem' }}>Beds</label>
@@ -317,9 +393,22 @@ const Dashboard = () => {
                                         type="number"
                                         min="1"
                                         value={formData.beds}
-                                        onChange={(e) => setFormData({ ...formData, beds: Number(e.target.value) })}
-                                        style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                                        onChange={(e) => setFormData({ ...formData, beds: e.target.value })}
+                                        style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: `1px solid ${fieldErrors.beds ? '#dc2626' : '#cbd5e1'}` }}
                                     />
+                                    {fieldErrors.beds && <span style={errorTextStyle}>{fieldErrors.beds}</span>}
+                                </div>
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.25rem' }}>Baths</label>
+                                    <input
+                                        type="number"
+                                        step="0.5"
+                                        min="0.5"
+                                        value={formData.baths}
+                                        onChange={(e) => setFormData({ ...formData, baths: e.target.value })}
+                                        style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: `1px solid ${fieldErrors.baths ? '#dc2626' : '#cbd5e1'}` }}
+                                    />
+                                    {fieldErrors.baths && <span style={errorTextStyle}>{fieldErrors.baths}</span>}
                                 </div>
                             </div>
 
@@ -329,8 +418,9 @@ const Dashboard = () => {
                                     rows="3"
                                     value={formData.rules}
                                     onChange={(e) => setFormData({ ...formData, rules: e.target.value })}
-                                    style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                                    style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: `1px solid ${fieldErrors.rules ? '#dc2626' : '#cbd5e1'}` }}
                                 />
+                                {fieldErrors.rules && <span style={errorTextStyle}>{fieldErrors.rules}</span>}
                             </div>
 
                             <div>
@@ -341,6 +431,7 @@ const Dashboard = () => {
                                     onChange={handleImageUpload}
                                     style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#fff' }}
                                 />
+                                {fieldErrors.image && <span style={errorTextStyle}>{fieldErrors.image}</span>}
                                 {imagePreview && (
                                     <div style={{ marginTop: '0.5rem' }}>
                                         <img
@@ -357,7 +448,13 @@ const Dashboard = () => {
                                 disabled={loading}
                                 style={{ padding: '0.75rem', backgroundColor: '#2563eb', color: 'white', border: 'none', borderRadius: '6px', fontWeight: 'bold', cursor: 'pointer' }}
                             >
-                                {loading ? 'Publishing...' : 'Publish Space Offer'}
+                                {loading
+                                    ? editingId
+                                        ? 'Saving Changes...'
+                                        : 'Publishing...'
+                                    : editingId
+                                    ? 'Save Changes'
+                                    : 'Publish Space Offer'}
                             </button>
                         </form>
                     </div>
@@ -425,13 +522,22 @@ const Dashboard = () => {
                                                     Max Stay: {item.maxDuration || item.sqft || 14} days
                                                 </span>
                                             </div>
-                                            <button
-                                                type="button"
-                                                onClick={() => handleDelete(item._id)}
-                                                style={{ backgroundColor: '#fee2e2', color: '#ef4444', border: 'none', padding: '0.5rem 0.75rem', borderRadius: '6px', cursor: 'pointer', fontSize: '0.85rem' }}
-                                            >
-                                                Remove
-                                            </button>
+                                            <div style={{ display: 'flex', gap: '0.5rem' }}>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleStartEdit(item)}
+                                                    style={{ backgroundColor: '#e0f2fe', color: '#0369a1', border: 'none', padding: '0.5rem 0.75rem', borderRadius: '6px', cursor: 'pointer', fontSize: '0.85rem' }}
+                                                >
+                                                    Edit
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleDelete(item._id)}
+                                                    style={{ backgroundColor: '#fee2e2', color: '#ef4444', border: 'none', padding: '0.5rem 0.75rem', borderRadius: '6px', cursor: 'pointer', fontSize: '0.85rem' }}
+                                                >
+                                                    Remove
+                                                </button>
+                                            </div>
                                         </div>
                                     ))}
                                 </div>
