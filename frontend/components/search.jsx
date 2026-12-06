@@ -3,7 +3,8 @@ import axios from 'axios';
 import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { useAuthContext } from '../context/AuthContext';
 
-const API_BASE = 'https://nestfinder-sxcw.onrender.com/api';
+const API_BASE =
+    import.meta.env.VITE_API_URL || 'https://nestfinder-sxcw.onrender.com/api';
 
 const Search = () => {
     const [searchParams, setSearchParams] = useSearchParams();

@@ -11,7 +11,8 @@ import {
 import { useNavigate } from 'react-router-dom';
 import './homepage.css';
 
-const API_BASE = 'https://nestfinder-sxcw.onrender.com/api';
+const API_BASE =
+    import.meta.env.VITE_API_URL || 'https://nestfinder-sxcw.onrender.com/api';
 
 const INITIAL_FORM = {
     title: '',
@@ -33,10 +34,12 @@ const Dashboard = () => {
 
     const [formData, setFormData] = useState(INITIAL_FORM);
     const [editingId, setEditingId] = useState(null);
+    const [confirmDeleteId, setConfirmDeleteId] = useState(null);
     const [imageFile, setImageFile] = useState(null);
     const [imagePreview, setImagePreview] = useState('');
     const [fieldErrors, setFieldErrors] = useState({});
     const [requests, setRequests] = useState([]);
+    const [requestsLoading, setRequestsLoading] = useState(false);
     const [loading, setLoading] = useState(false);
     const [message, setMessage] = useState('');
 
@@ -51,13 +54,16 @@ const Dashboard = () => {
     useEffect(() => {
         const loadHostRequests = async () => {
             if (user?.role === 'host' && userId && userToken) {
+                setRequestsLoading(true);
                 try {
                     const res = await axios.get(`${API_BASE}/requests/host/${userId}`, {
                         headers: { Authorization: `Bearer ${userToken}` }
                     });
                     setRequests(res.data);
                 } catch (err) {
-                    console.error('Failed to fetch requests', err);
+                    setMessage(err.response?.data?.message || 'Failed to fetch incoming requests');
+                } finally {
+                    setRequestsLoading(false);
                 }
             }
         };
@@ -113,6 +119,7 @@ const Dashboard = () => {
 
     const handleStartEdit = (listing) => {
         setEditingId(listing._id);
+        setConfirmDeleteId(null);
         setMessage('');
         setFieldErrors({});
         setImageFile(null);
@@ -173,10 +180,10 @@ const Dashboard = () => {
         }
     };
 
-    const handleDelete = async (id) => {
-        if (!window.confirm('Are you sure you want to remove this space?')) return;
+    const handleConfirmDelete = async (id) => {
         try {
             await dispatch(deleteListing({ id, token: userToken })).unwrap();
+            setConfirmDeleteId(null);
             if (editingId === id) {
                 resetForm();
             }
@@ -198,6 +205,7 @@ const Dashboard = () => {
                     reqItem._id === requestId ? { ...reqItem, status: res.data.status } : reqItem
                 )
             );
+            setMessage(`Request marked as ${nextStatus} successfully!`);
         } catch (err) {
             setMessage(err.response?.data?.message || 'Failed to update request status');
         }
@@ -462,7 +470,9 @@ const Dashboard = () => {
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
                         <div style={{ backgroundColor: '#ffffff', padding: '1.5rem', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
                             <h2 style={{ fontSize: '1.25rem', marginBottom: '1rem', color: '#0f172a' }}>Incoming Requests ({requests.length})</h2>
-                            {requests.length === 0 ? (
+                            {requestsLoading ? (
+                                <p style={{ color: '#64748b', fontSize: '0.9rem' }}>Loading incoming requests...</p>
+                            ) : requests.length === 0 ? (
                                 <p style={{ color: '#64748b', fontSize: '0.9rem' }}>No seekers have contacted you yet.</p>
                             ) : (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -504,7 +514,9 @@ const Dashboard = () => {
 
                         <div>
                             <h2 style={{ fontSize: '1.25rem', marginBottom: '1rem', color: '#0f172a' }}>Your Offered Spaces</h2>
-                            {displayedListings.length === 0 ? (
+                            {listingsStatus === 'loading' ? (
+                                <p style={{ color: '#64748b' }}>Loading spaces...</p>
+                            ) : displayedListings.length === 0 ? (
                                 <p style={{ color: '#64748b' }}>You haven't posted any spaces yet.</p>
                             ) : (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -522,7 +534,7 @@ const Dashboard = () => {
                                                     Max Stay: {item.maxDuration || item.sqft || 14} days
                                                 </span>
                                             </div>
-                                            <div style={{ display: 'flex', gap: '0.5rem' }}>
+                                            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                                                 <button
                                                     type="button"
                                                     onClick={() => handleStartEdit(item)}
@@ -530,13 +542,32 @@ const Dashboard = () => {
                                                 >
                                                     Edit
                                                 </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleDelete(item._id)}
-                                                    style={{ backgroundColor: '#fee2e2', color: '#ef4444', border: 'none', padding: '0.5rem 0.75rem', borderRadius: '6px', cursor: 'pointer', fontSize: '0.85rem' }}
-                                                >
-                                                    Remove
-                                                </button>
+                                                {confirmDeleteId === item._id ? (
+                                                    <>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleConfirmDelete(item._id)}
+                                                            style={{ backgroundColor: '#dc2626', color: '#fff', border: 'none', padding: '0.5rem 0.75rem', borderRadius: '6px', cursor: 'pointer', fontSize: '0.8rem' }}
+                                                        >
+                                                            Confirm
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setConfirmDeleteId(null)}
+                                                            style={{ backgroundColor: '#e2e8f0', color: '#334155', border: 'none', padding: '0.5rem 0.65rem', borderRadius: '6px', cursor: 'pointer', fontSize: '0.8rem' }}
+                                                        >
+                                                            Cancel
+                                                        </button>
+                                                    </>
+                                                ) : (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setConfirmDeleteId(item._id)}
+                                                        style={{ backgroundColor: '#fee2e2', color: '#ef4444', border: 'none', padding: '0.5rem 0.75rem', borderRadius: '6px', cursor: 'pointer', fontSize: '0.85rem' }}
+                                                    >
+                                                        Remove
+                                                    </button>
+                                                )}
                                             </div>
                                         </div>
                                     ))}
@@ -567,33 +598,37 @@ const Dashboard = () => {
                         </button>
                     </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '1.5rem' }}>
-                        {displayedListings.slice(0, 6).map((listing) => (
-                            <div
-                                key={listing._id}
-                                style={{ backgroundColor: '#ffffff', borderRadius: '10px', padding: '1.25rem', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
-                            >
-                                <div>
-                                    <span style={{ backgroundColor: '#dcfce7', color: '#166534', padding: '0.2rem 0.5rem', borderRadius: '12px', fontSize: '0.75rem', fontWeight: 'bold' }}>
-                                        {listing.price === 0 ? 'Free Accommodation' : `$${listing.price}/mo`}
-                                    </span>
-                                    <h3 style={{ fontSize: '1.1rem', margin: '0.75rem 0 0.25rem 0' }}>{listing.title}</h3>
-                                    <p style={{ color: '#64748b', fontSize: '0.85rem', margin: 0 }}>{listing.location}</p>
-                                    <div style={{ margin: '1rem 0', fontSize: '0.85rem', color: '#334155' }}>
-                                        <p style={{ margin: '0.25rem 0' }}>Max Stay: <strong>{listing.maxDuration || listing.sqft || 14} days</strong></p>
-                                        <p style={{ margin: '0.25rem 0' }}>Space: <strong>{listing.spaceType || 'Spare Room'}</strong></p>
-                                    </div>
-                                </div>
-                                <button
-                                    type="button"
-                                    onClick={() => handleRequestSupport(listing)}
-                                    style={{ width: '100%', padding: '0.6rem', backgroundColor: '#2563eb', color: '#ffffff', border: 'none', borderRadius: '6px', fontWeight: '600', cursor: 'pointer' }}
+                    {listingsStatus === 'loading' ? (
+                        <p style={{ color: '#64748b' }}>Loading safe spaces...</p>
+                    ) : (
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '1.5rem' }}>
+                            {displayedListings.slice(0, 6).map((listing) => (
+                                <div
+                                    key={listing._id}
+                                    style={{ backgroundColor: '#ffffff', borderRadius: '10px', padding: '1.25rem', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
                                 >
-                                    Request Support
-                                </button>
-                            </div>
-                        ))}
-                    </div>
+                                    <div>
+                                        <span style={{ backgroundColor: '#dcfce7', color: '#166534', padding: '0.2rem 0.5rem', borderRadius: '12px', fontSize: '0.75rem', fontWeight: 'bold' }}>
+                                            {listing.price === 0 ? 'Free Accommodation' : `$${listing.price}/mo`}
+                                        </span>
+                                        <h3 style={{ fontSize: '1.1rem', margin: '0.75rem 0 0.25rem 0' }}>{listing.title}</h3>
+                                        <p style={{ color: '#64748b', fontSize: '0.85rem', margin: 0 }}>{listing.location}</p>
+                                        <div style={{ margin: '1rem 0', fontSize: '0.85rem', color: '#334155' }}>
+                                            <p style={{ margin: '0.25rem 0' }}>Max Stay: <strong>{listing.maxDuration || listing.sqft || 14} days</strong></p>
+                                            <p style={{ margin: '0.25rem 0' }}>Space: <strong>{listing.spaceType || 'Spare Room'}</strong></p>
+                                        </div>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleRequestSupport(listing)}
+                                        style={{ width: '100%', padding: '0.6rem', backgroundColor: '#2563eb', color: '#ffffff', border: 'none', borderRadius: '6px', fontWeight: '600', cursor: 'pointer' }}
+                                    >
+                                        Request Support
+                                    </button>
+                                </div>
+                            ))}
+                        </div>
+                    )}
                 </div>
             )}
         </div>
