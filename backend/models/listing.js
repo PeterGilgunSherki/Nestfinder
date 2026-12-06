@@ -1,4 +1,3 @@
-// backend/models/listing.js
 const mongoose = require('mongoose');
 
 const listingSchema = new mongoose.Schema({
@@ -16,6 +15,11 @@ const listingSchema = new mongoose.Schema({
     rules: { type: String, default: 'No smoking, pet friendly', trim: true },
     tag: { type: String, default: 'Emergency / Free', trim: true },
     image: { type: String, default: '' },
+    imageMeta: {
+        filename: { type: String, default: '' },
+        mimetype: { type: String, default: '' },
+        size: { type: Number, default: 0 }
+    },
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true }
 }, { timestamps: true });
 

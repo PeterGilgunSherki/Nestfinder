@@ -127,9 +127,18 @@ exports.createListing = async (req, res, next) => {
             ? `${req.protocol}://${req.get('host')}/uploads/${req.file.filename}`
             : null;
 
+        const imageMeta = req.file
+            ? {
+                  filename: req.file.filename,
+                  mimetype: req.file.mimetype,
+                  size: req.file.size
+              }
+            : undefined;
+
         const newListing = await Listing.create({
             ...value,
             image: uploadedImagePath || value.image || DEFAULT_IMAGE,
+            ...(imageMeta ? { imageMeta } : {}),
             user: req.user.id
         });
 
@@ -165,6 +174,11 @@ exports.updateListing = async (req, res, next) => {
 
         if (req.file) {
             value.image = `${req.protocol}://${req.get('host')}/uploads/${req.file.filename}`;
+            value.imageMeta = {
+                filename: req.file.filename,
+                mimetype: req.file.mimetype,
+                size: req.file.size
+            };
         }
 
         const updated = await Listing.findByIdAndUpdate(req.params.id, value, {
